@@ -179,11 +179,11 @@ add_filter( 'woocommerce_cart_item_name', function ( $name, $cart_item ) {
 		return $name;
 	}
 	$lines = cateringpaket_format_groups( $cart_item['_cateringpaket_groups'] );
-	$html  = '<span style="display:block;margin-bottom:15px">';
+	$parts = array();
 	foreach ( $lines as $line ) {
-		$html .= '<br><strong>' . esc_html( $line['title'] ) . ':</strong> ' . esc_html( $line['text'] );
+		$parts[] = '<strong>' . esc_html( $line['title'] ) . ':</strong> ' . esc_html( $line['text'] );
 	}
-	$html .= '</span>';
+	$html = '<span style="display:block;margin-bottom:15px">' . implode( '<br>', $parts ) . '</span>';
 	return $name . $html;
 }, 10, 2 );
 
