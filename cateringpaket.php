@@ -179,10 +179,11 @@ add_filter( 'woocommerce_cart_item_name', function ( $name, $cart_item ) {
 		return $name;
 	}
 	$lines = cateringpaket_format_groups( $cart_item['_cateringpaket_groups'] );
-	$html  = '';
+	$html  = '<span style="display:block;margin-bottom:15px">';
 	foreach ( $lines as $line ) {
 		$html .= '<br><strong>' . esc_html( $line['title'] ) . ':</strong> ' . esc_html( $line['text'] );
 	}
+	$html .= '</span>';
 	return $name . $html;
 }, 10, 2 );
 
@@ -228,6 +229,14 @@ add_filter( 'woocommerce_order_item_get_formatted_meta_data', function ( $meta, 
 	}
 	return $result;
 }, 100, 2 );
+
+// Spacing between group info and quantity in cart/checkout.
+add_action( 'wp_head', function () {
+	if ( ! function_exists( 'is_cart' ) || ( ! is_cart() && ! is_checkout() ) ) {
+		return;
+	}
+	echo '<style>.product-name .product-quantity{display:block;margin-top:15px}</style>';
+} );
 
 // Price on the product page: "60 kr per person, inkl. moms".
 add_filter( 'woocommerce_get_price_html', function ( $html, $product ) {
