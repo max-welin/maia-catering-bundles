@@ -147,7 +147,7 @@ function cateringpaket_format_groups( $groups ) {
 			continue;
 		}
 		$parts = array_map( function ( $it ) {
-			return $it['name'] . ' ' . $it['qty'];
+			return $it['name'] . ' ' . $it['qty'] . 'st';
 		}, $group['items'] );
 		$result[] = array(
 			'title' => $group['title'],
@@ -157,24 +157,34 @@ function cateringpaket_format_groups( $groups ) {
 	return $result;
 }
 
-// Grouped display in the cart (replaces the flat add-on list).
+// Suppress the flat add-on <dl> for package products (display is handled via cart_item_name).
 add_filter( 'woocommerce_get_item_data', function ( $data, $cart_item ) {
 	$product_id = $cart_item['product_id'] ?? 0;
 	if ( ! $product_id || ! cateringpaket_min( $product_id ) ) {
 		return $data;
 	}
+	if ( ! empty( $cart_item['_cateringpaket_groups'] ) ) {
+		return array();
+	}
 	// Without group data fall back to filtering zeros.
+	return array_values( array_filter( $data, function ( $entry ) {
+		$val = $entry['display'] ?? $entry['value'] ?? '';
+		return '' !== $val && '0' !== (string) $val;
+	} ) );
+}, 100, 2 );
+
+// Append grouped summary after the product name in cart, mini-cart and checkout.
+add_filter( 'woocommerce_cart_item_name', function ( $name, $cart_item ) {
 	if ( empty( $cart_item['_cateringpaket_groups'] ) ) {
-		return array_values( array_filter( $data, function ( $entry ) {
-			$val = $entry['display'] ?? $entry['value'] ?? '';
-			return '' !== $val && '0' !== (string) $val;
-		} ) );
+		return $name;
 	}
 	$lines = cateringpaket_format_groups( $cart_item['_cateringpaket_groups'] );
-	return array_map( function ( $line ) {
-		return array( 'name' => $line['title'], 'display' => $line['text'] );
-	}, $lines );
-}, 100, 2 );
+	$html  = '';
+	foreach ( $lines as $line ) {
+		$html .= '<br><strong>' . esc_html( $line['title'] ) . ':</strong> ' . esc_html( $line['text'] );
+	}
+	return $name . $html;
+}, 10, 2 );
 
 // Grouped display for order item meta (confirmation emails, admin order page).
 add_filter( 'woocommerce_order_item_get_formatted_meta_data', function ( $meta, $item ) {
