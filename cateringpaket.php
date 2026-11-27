@@ -118,6 +118,107 @@ add_filter( 'woocommerce_add_to_cart_validation', function ( $passed, $product_i
 	return $passed;
 }, 10, 3 );
 
+// Save the group structure from the step form into the cart item.
+add_filter( 'woocommerce_add_cart_item_data', function ( $data, $product_id ) {
+	if ( ! cateringpaket_min( $product_id ) || empty( $_POST['_cateringpaket_groups'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification
+		return $data;
+	}
+	$groups = json_decode( wp_unslash( $_POST['_cateringpaket_groups'] ), true ); // phpcs:ignore WordPress.Security.NonceVerification
+	if ( is_array( $groups ) ) {
+		$data['_cateringpaket_groups'] = $groups;
+	}
+	return $data;
+}, 10, 2 );
+
+// Persist group structure to order item meta so it is available in order views.
+add_action( 'woocommerce_checkout_create_order_line_item', function ( $item, $cart_key, $values ) {
+	if ( ! empty( $values['_cateringpaket_groups'] ) ) {
+		$item->add_meta_data( '_cateringpaket_groups', $values['_cateringpaket_groups'], true );
+	}
+}, 10, 3 );
+
+/**
+ * Format group data as "Group title: Item1 4, Item2 3" lines.
+ */
+function cateringpaket_format_groups( $groups ) {
+	$result = array();
+	foreach ( $groups as $group ) {
+		if ( empty( $group['items'] ) ) {
+			continue;
+		}
+		$parts = array_map( function ( $it ) {
+			return $it['name'] . ' ' . $it['qty'];
+		}, $group['items'] );
+		$result[] = array(
+			'title' => $group['title'],
+			'text'  => implode( ', ', $parts ),
+		);
+	}
+	return $result;
+}
+
+// Grouped display in the cart (replaces the flat add-on list).
+add_filter( 'woocommerce_get_item_data', function ( $data, $cart_item ) {
+	$product_id = $cart_item['product_id'] ?? 0;
+	if ( ! $product_id || ! cateringpaket_min( $product_id ) ) {
+		return $data;
+	}
+	// Without group data fall back to filtering zeros.
+	if ( empty( $cart_item['_cateringpaket_groups'] ) ) {
+		return array_values( array_filter( $data, function ( $entry ) {
+			$val = $entry['display'] ?? $entry['value'] ?? '';
+			return '' !== $val && '0' !== (string) $val;
+		} ) );
+	}
+	$lines = cateringpaket_format_groups( $cart_item['_cateringpaket_groups'] );
+	return array_map( function ( $line ) {
+		return array( 'name' => $line['title'], 'display' => $line['text'] );
+	}, $lines );
+}, 100, 2 );
+
+// Grouped display for order item meta (confirmation emails, admin order page).
+add_filter( 'woocommerce_order_item_get_formatted_meta_data', function ( $meta, $item ) {
+	$product_id = $item->get_product_id();
+	if ( ! $product_id || ! cateringpaket_min( $product_id ) ) {
+		return $meta;
+	}
+	$groups = $item->get_meta( '_cateringpaket_groups' );
+	if ( ! is_array( $groups ) || empty( $groups ) ) {
+		// Fallback: just filter zeros.
+		return array_filter( $meta, function ( $m ) {
+			return '' !== $m->display_value && '0' !== strip_tags( $m->display_value );
+		} );
+	}
+	// Collect every field name across all groups so we can remove individual add-on rows.
+	$all_fields = array();
+	foreach ( $groups as $group ) {
+		foreach ( $group['fields'] ?? array() as $name ) {
+			$all_fields[] = $name;
+		}
+	}
+	// Keep non-group, non-zero entries.
+	$result = array();
+	foreach ( $meta as $id => $m ) {
+		if ( in_array( trim( $m->display_key ), $all_fields, true ) ) {
+			continue;
+		}
+		$val = strip_tags( $m->display_value );
+		if ( '' !== $val && '0' !== $val ) {
+			$result[ $id ] = $m;
+		}
+	}
+	// Add grouped summary entries.
+	foreach ( cateringpaket_format_groups( $groups ) as $i => $line ) {
+		$obj                = new stdClass();
+		$obj->key           = '_cateringpaket_grp_' . $i;
+		$obj->value         = $line['text'];
+		$obj->display_key   = $line['title'];
+		$obj->display_value = $line['text'];
+		$result[ 'cpg_' . $i ] = $obj;
+	}
+	return $result;
+}, 100, 2 );
+
 // Price on the product page: "60 kr per person, inkl. moms".
 add_filter( 'woocommerce_get_price_html', function ( $html, $product ) {
 	if ( is_admin() || ! is_product() || ! $product || ! cateringpaket_min( $product ) ) {

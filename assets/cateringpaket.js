@@ -9,6 +9,8 @@
     const ICON_MINUS = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14"/></svg>';
     const ICON_PLUS  = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg>';
 
+    const STORE_KEY = 'cateringpaket_' + location.pathname;
+
     const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const num = v => parseInt(v, 10) || 0;
 
@@ -39,7 +41,13 @@
     function buildGroups(container, inputs, skip) {
         const groups = [];
         let current = null;
-        const startGroup = title => { current = { title, items: [] }; groups.push(current); };
+        const startGroup = raw => {
+            const pipe = raw.indexOf('|');
+            const title = pipe >= 0 ? raw.slice(0, pipe).trim() : raw;
+            const cartTitle = pipe >= 0 ? raw.slice(pipe + 1).trim() : raw;
+            current = { title, cartTitle, items: [] };
+            groups.push(current);
+        };
         (function walk(el) {
             [...el.children].forEach(child => {
                 const inside = inputs.filter(i => child === i || child.contains(i));
@@ -289,7 +297,55 @@
             peopleInput.value = people();
         });
 
-        form.addEventListener('submit', e => { if (button && button.disabled) e.preventDefault(); });
+        form.addEventListener('submit', e => {
+            if (button && button.disabled) { e.preventDefault(); return; }
+            // Pass group structure so the server can show grouped cart/order lines
+            let gi = form.querySelector('input[name="_cateringpaket_groups"]');
+            if (!gi) {
+                gi = document.createElement('input');
+                gi.type = 'hidden';
+                gi.name = '_cateringpaket_groups';
+                form.appendChild(gi);
+            }
+            gi.value = JSON.stringify(groups.map(g => ({
+                title: g.cartTitle,
+                fields: g.items.map(it => it.name),
+                items: g.items.filter(it => num(it.input.value) > 0).map(it => ({
+                    name: it.name,
+                    qty: num(it.input.value)
+                }))
+            })));
+            // Save state so it survives a server-side validation reload
+            try {
+                const state = {
+                    people: qtyInput.value,
+                    options: groups.map(g => g.items.map(it => it.input.value))
+                };
+                sessionStorage.setItem(STORE_KEY, JSON.stringify(state));
+            } catch (ex) { /* quota or private mode */ }
+        });
+
+        // Restore state after a validation error (page reloaded with .woocommerce-error)
+        if (document.querySelector('.woocommerce-error')) {
+            try {
+                const raw = sessionStorage.getItem(STORE_KEY);
+                if (raw) {
+                    const state = JSON.parse(raw);
+                    if (state.people) setValue(qtyInput, Math.max(MIN, num(state.people)));
+                    if (state.options) {
+                        state.options.forEach((vals, gi) => {
+                            if (!groups[gi]) return;
+                            vals.forEach((v, ii) => {
+                                if (!groups[gi].items[ii]) return;
+                                setValue(groups[gi].items[ii].input, v);
+                            });
+                        });
+                    }
+                }
+            } catch (ex) { /* corrupt or missing */ }
+        }
+        try { sessionStorage.removeItem(STORE_KEY); } catch (ex) {}
+
         update();
     }
 
