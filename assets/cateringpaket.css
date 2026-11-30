@@ -12,6 +12,7 @@ body.cateringpaket-product .elementor-location-single .e-con.e-con-boxed {
 form.cart.up-js,
 .up-package {
     --up-green: #0D4B26;
+    --up-blue: #1A56DB;
     --up-text: #414141;
     --up-muted: #5C5C5C;
     --up-line: #E8E8E8;
@@ -98,62 +99,34 @@ form.cart.up-js .package-qty-heading {
     color: var(--up-muted);
 }
 
+/* Compact quantity input with stacked up/down arrows */
 .up-qty {
     flex: none;
     display: inline-flex;
     align-items: center;
     border: 1.5px solid var(--up-text);
-    border-radius: 12px;
+    border-radius: 10px;
     overflow: hidden;
     background: #fff;
 }
 
-.up-package .up-qbtn {
-    width: 48px !important;
-    height: 48px !important;
-    min-width: 0 !important;
-    min-height: 0 !important;
-    margin: 0 !important;
-    padding: 0 !important;
-    border: 0 !important;
-    border-radius: 0 !important;
-    background: #fff !important;
-    color: var(--up-green) !important;
-    box-shadow: none !important;
-    display: flex !important;
-    align-items: center;
-    justify-content: center;
-    cursor: pointer;
-}
-
-.up-package .up-qbtn:hover:not(:disabled) {
-    background: #F4F7F3 !important;
-}
-
-.up-package .up-qbtn:disabled {
-    color: #B5B5B5 !important;
-    cursor: not-allowed;
-}
-
 .up-package .up-qty input {
     flex: none !important;
-    width: 64px !important;
+    width: 56px !important;
     min-width: 0 !important;
-    max-width: 64px !important;
-    height: 48px !important;
+    max-width: 56px !important;
+    height: 44px !important;
     min-height: 0 !important;
     margin: 0 !important;
     padding: 0 !important;
     border: 0 !important;
-    border-left: 1.5px solid #414141 !important;
-    border-right: 1.5px solid #414141 !important;
     border-radius: 0 !important;
     outline-offset: -3px;
     text-align: center;
     font: inherit;
     font-size: 18px !important;
     font-weight: 700 !important;
-    line-height: 48px !important;
+    line-height: 44px !important;
     color: var(--up-text) !important;
     background: #fff !important;
     box-shadow: none !important;
@@ -165,6 +138,44 @@ form.cart.up-js .package-qty-heading {
 .up-qty input::-webkit-outer-spin-button {
     -webkit-appearance: none;
     margin: 0;
+}
+
+.up-arrows {
+    display: flex;
+    flex-direction: column;
+    border-left: 1.5px solid var(--up-text);
+}
+
+.up-package .up-arrow {
+    width: 28px !important;
+    height: 22px !important;
+    min-width: 0 !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    background: #fff !important;
+    color: var(--up-text) !important;
+    box-shadow: none !important;
+    display: flex !important;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    line-height: 0;
+}
+
+.up-package .up-arrow + .up-arrow {
+    border-top: 1px solid var(--up-line) !important;
+}
+
+.up-package .up-arrow:hover:not(:disabled) {
+    background: #F0F0F0 !important;
+}
+
+.up-package .up-arrow:disabled {
+    color: #B5B5B5 !important;
+    cursor: not-allowed;
 }
 
 .up-badge {
@@ -212,6 +223,14 @@ form.cart.up-js .package-qty-heading {
     background: #fff;
 }
 
+.up-card-info {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    flex: 1 1 auto;
+}
+
 .up-name {
     font-size: 16px;
     font-weight: 500;
@@ -220,6 +239,20 @@ form.cart.up-js .package-qty-heading {
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+}
+
+.up-allergens {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 12px;
+    line-height: 1.3;
+    color: var(--up-muted);
+}
+
+.up-allergens svg {
+    flex: none;
+    opacity: 0.6;
 }
 
 .up-stepper {
@@ -320,7 +353,7 @@ form.cart.up-js .single_add_to_cart_button,
     min-height: 56px;
     border: 0;
     border-radius: 12px;
-    background: var(--up-green) !important;
+    background: var(--up-blue) !important;
     color: #fff !important;
     font-size: 16px;
     font-weight: 700;
@@ -344,9 +377,27 @@ form.cart.up-js .single_add_to_cart_button:disabled,
     line-height: 1.2;
 }
 
-/* Pull the button closer to the summary than the 32px gap between steps */
-.up-package--full > .up-submit {
-    margin-top: -16px;
+.up-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+    padding-top: 32px;
+    border-top: 1px solid var(--up-line);
+}
+
+.up-footer .up-summary {
+    flex: 1 1 auto;
+    padding-top: 0;
+    border-top: 0;
+    justify-content: flex-start;
+}
+
+.up-footer .up-submit {
+    width: auto;
+    padding: 0 32px;
+    white-space: nowrap;
 }
 
 @media (max-width: 1024px) {
@@ -359,6 +410,14 @@ form.cart.up-js .single_add_to_cart_button:disabled,
 @media (max-width: 767px) {
     .up-package .up-grid {
         grid-template-columns: minmax(0, 1fr);
+    }
+
+    .up-footer .up-summary {
+        justify-content: flex-end;
+    }
+
+    .up-footer .up-submit {
+        width: 100%;
     }
 }
 

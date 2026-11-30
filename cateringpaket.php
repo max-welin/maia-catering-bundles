@@ -1,8 +1,8 @@
 <?php
 /**
  * Plugin Name:       Maia - Cateringpaket
- * Description:       Gör en WooCommerce-produkt till en paketprodukt: antal personer, val per grupp med +/- och totalsumma. Grupper och val hämtas från produktens fält i Product input fields.
- * Version:           1.0.0
+ * Description:       Gör en WooCommerce-produkt till en paketprodukt: antal personer, val per grupp med +/- och totalsumma. Grupper och val definieras i ACF Pro.
+ * Version:           2.0.0
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * Requires Plugins:  woocommerce
@@ -13,12 +13,10 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'CATERINGPAKET_VERSION', '1.0.0' );
+define( 'CATERINGPAKET_VERSION', '2.0.0' );
 define( 'CATERINGPAKET_URL', plugin_dir_url( __FILE__ ) );
 
-const CATERINGPAKET_META_ENABLED = '_cateringpaket_enabled';
-const CATERINGPAKET_META_MIN     = '_cateringpaket_min';
-const CATERINGPAKET_DEFAULT_MIN  = 10;
+const CATERINGPAKET_DEFAULT_MIN = 10;
 
 // The plugin never touches orders – declare WooCommerce HPOS compatibility.
 add_action( 'before_woocommerce_init', function () {
@@ -27,57 +25,169 @@ add_action( 'before_woocommerce_init', function () {
 	}
 } );
 
-/**
- * Minimum number of people for a product, or 0 if it is not a package product.
- *
- * @param WC_Product|int $product
- */
+/* -------------------------------------------------------------------------
+ * ACF field group registration
+ * ---------------------------------------------------------------------- */
+
+add_action( 'acf/init', function () {
+	if ( ! function_exists( 'acf_add_local_field_group' ) ) {
+		return;
+	}
+
+	acf_add_local_field_group( array(
+		'key'      => 'group_cateringpaket',
+		'title'    => 'Cateringpaket',
+		'location' => array(
+			array(
+				array(
+					'param'    => 'post_type',
+					'operator' => '==',
+					'value'    => 'product',
+				),
+			),
+		),
+		'position' => 'normal',
+		'fields'   => array(
+			array(
+				'key'   => 'field_cateringpaket_enabled',
+				'label' => 'Aktivera cateringpaket',
+				'name'  => '_cateringpaket_enabled',
+				'type'  => 'true_false',
+				'ui'    => 1,
+			),
+			array(
+				'key'               => 'field_cateringpaket_min',
+				'label'             => 'Minsta antal personer',
+				'name'              => '_cateringpaket_min',
+				'type'              => 'number',
+				'default_value'     => CATERINGPAKET_DEFAULT_MIN,
+				'min'               => 1,
+				'conditional_logic' => array(
+					array(
+						array(
+							'field'    => 'field_cateringpaket_enabled',
+							'operator' => '==',
+							'value'    => '1',
+						),
+					),
+				),
+			),
+			array(
+				'key'               => 'field_cateringpaket_groups',
+				'label'             => 'Grupper',
+				'name'              => '_cateringpaket_groups',
+				'type'              => 'repeater',
+				'layout'            => 'block',
+				'min'               => 0,
+				'conditional_logic' => array(
+					array(
+						array(
+							'field'    => 'field_cateringpaket_enabled',
+							'operator' => '==',
+							'value'    => '1',
+						),
+					),
+				),
+				'sub_fields' => array(
+					array(
+						'key'      => 'field_cateringpaket_group_name',
+						'label'    => 'Gruppnamn',
+						'name'     => 'group_name',
+						'type'     => 'text',
+						'required' => 1,
+					),
+					array(
+						'key'         => 'field_cateringpaket_group_cart_name',
+						'label'       => 'Varukorgsnamn',
+						'name'        => 'group_cart_name',
+						'type'        => 'text',
+						'instructions' => 'Visas i kundvagn/order. Lämnas tomt = gruppnamn.',
+					),
+					array(
+						'key'        => 'field_cateringpaket_options',
+						'label'      => 'Val',
+						'name'       => 'options',
+						'type'       => 'repeater',
+						'layout'     => 'table',
+						'min'        => 1,
+						'sub_fields' => array(
+							array(
+								'key'      => 'field_cateringpaket_option_name',
+								'label'    => 'Namn',
+								'name'     => 'option_name',
+								'type'     => 'text',
+								'required' => 1,
+							),
+							array(
+								'key'   => 'field_cateringpaket_option_allergens',
+								'label' => 'Allergener',
+								'name'  => 'option_allergens',
+								'type'  => 'text',
+								'instructions' => 'T.ex. "Laktos, Ägg"',
+							),
+						),
+					),
+				),
+			),
+		),
+	) );
+} );
+
+/* -------------------------------------------------------------------------
+ * Helper: minimum number of people (0 = not a package product)
+ * ---------------------------------------------------------------------- */
+
 function cateringpaket_min( $product ) {
 	$product = $product instanceof WC_Product ? $product : wc_get_product( (int) $product );
-	if ( ! $product || 'yes' !== $product->get_meta( CATERINGPAKET_META_ENABLED ) ) {
+	if ( ! $product || ! function_exists( 'get_field' ) ) {
 		return 0;
 	}
-	$min = (int) $product->get_meta( CATERINGPAKET_META_MIN );
+	if ( ! get_field( '_cateringpaket_enabled', $product->get_id() ) ) {
+		return 0;
+	}
+	$min = (int) get_field( '_cateringpaket_min', $product->get_id() );
 	return $min > 0 ? $min : CATERINGPAKET_DEFAULT_MIN;
 }
 
 /* -------------------------------------------------------------------------
- * Admin: product settings (General tab)
+ * Helper: build groups array from ACF fields
  * ---------------------------------------------------------------------- */
 
-add_action( 'woocommerce_product_options_general_product_data', function () {
-	echo '<div class="options_group">';
-
-	woocommerce_wp_checkbox( array(
-		'id'          => CATERINGPAKET_META_ENABLED,
-		'label'       => __( 'Paketprodukt', 'cateringpaket' ),
-		'description' => __( 'Visa stegformuläret (antal personer + val per grupp) på produktsidan.', 'cateringpaket' ),
-	) );
-
-	woocommerce_wp_text_input( array(
-		'id'                => CATERINGPAKET_META_MIN,
-		'label'             => __( 'Minsta antal personer', 'cateringpaket' ),
-		'type'              => 'number',
-		'placeholder'       => (string) CATERINGPAKET_DEFAULT_MIN,
-		'desc_tip'          => true,
-		'description'       => __( 'Gäller bara paketprodukter. Lämnas tomt blir det 10.', 'cateringpaket' ),
-		'custom_attributes' => array( 'min' => '1', 'step' => '1' ),
-	) );
-
-	echo '</div>';
-} );
-
-add_action( 'woocommerce_admin_process_product_object', function ( $product ) {
-	$enabled = isset( $_POST[ CATERINGPAKET_META_ENABLED ] ) ? 'yes' : 'no'; // phpcs:ignore WordPress.Security.NonceVerification -- WooCommerce verifies the nonce.
-	$product->update_meta_data( CATERINGPAKET_META_ENABLED, $enabled );
-
-	$min = isset( $_POST[ CATERINGPAKET_META_MIN ] ) ? absint( wp_unslash( $_POST[ CATERINGPAKET_META_MIN ] ) ) : 0; // phpcs:ignore WordPress.Security.NonceVerification
-	if ( $min > 0 ) {
-		$product->update_meta_data( CATERINGPAKET_META_MIN, $min );
-	} else {
-		$product->delete_meta_data( CATERINGPAKET_META_MIN );
+function cateringpaket_get_groups( $product_id ) {
+	$groups = array();
+	$rows   = get_field( '_cateringpaket_groups', $product_id );
+	if ( ! is_array( $rows ) ) {
+		return $groups;
 	}
-} );
+	foreach ( $rows as $row ) {
+		$name      = trim( $row['group_name'] ?? '' );
+		$cart_name = trim( $row['group_cart_name'] ?? '' );
+		if ( ! $name ) {
+			continue;
+		}
+		$items = array();
+		if ( is_array( $row['options'] ?? null ) ) {
+			foreach ( $row['options'] as $opt ) {
+				$opt_name = trim( $opt['option_name'] ?? '' );
+				if ( ! $opt_name ) {
+					continue;
+				}
+				$items[] = array(
+					'name'      => $opt_name,
+					'allergens' => trim( $opt['option_allergens'] ?? '' ),
+				);
+			}
+		}
+		if ( $items ) {
+			$groups[] = array(
+				'title'     => $name,
+				'cartTitle' => $cart_name ?: $name,
+				'items'     => $items,
+			);
+		}
+	}
+	return $groups;
+}
 
 /* -------------------------------------------------------------------------
  * Storefront: quantity, price and step form
@@ -166,11 +276,7 @@ add_filter( 'woocommerce_get_item_data', function ( $data, $cart_item ) {
 	if ( ! empty( $cart_item['_cateringpaket_groups'] ) ) {
 		return array();
 	}
-	// Without group data fall back to filtering zeros.
-	return array_values( array_filter( $data, function ( $entry ) {
-		$val = $entry['display'] ?? $entry['value'] ?? '';
-		return '' !== $val && '0' !== (string) $val;
-	} ) );
+	return $data;
 }, 100, 2 );
 
 // Append grouped summary after the product name in cart, mini-cart and checkout.
@@ -184,6 +290,7 @@ add_filter( 'woocommerce_cart_item_name', function ( $name, $cart_item ) {
 		$parts[] = '<strong>' . esc_html( $line['title'] ) . ':</strong> ' . esc_html( $line['text'] );
 	}
 	$html = '<span style="display:block;margin-bottom:15px">' . implode( '<br>', $parts ) . '</span>';
+	$name = preg_replace( '/(\s|&nbsp;)+$/', '', $name );
 	return $name . $html;
 }, 10, 2 );
 
@@ -195,28 +302,15 @@ add_filter( 'woocommerce_order_item_get_formatted_meta_data', function ( $meta, 
 	}
 	$groups = $item->get_meta( '_cateringpaket_groups' );
 	if ( ! is_array( $groups ) || empty( $groups ) ) {
-		// Fallback: just filter zeros.
-		return array_filter( $meta, function ( $m ) {
-			return '' !== $m->display_value && '0' !== strip_tags( $m->display_value );
-		} );
+		return $meta;
 	}
-	// Collect every field name across all groups so we can remove individual add-on rows.
-	$all_fields = array();
-	foreach ( $groups as $group ) {
-		foreach ( $group['fields'] ?? array() as $name ) {
-			$all_fields[] = $name;
-		}
-	}
-	// Keep non-group, non-zero entries.
+	// Remove the raw _cateringpaket_groups entry from the meta display.
 	$result = array();
 	foreach ( $meta as $id => $m ) {
-		if ( in_array( trim( $m->display_key ), $all_fields, true ) ) {
+		if ( '_cateringpaket_groups' === $m->key ) {
 			continue;
 		}
-		$val = strip_tags( $m->display_value );
-		if ( '' !== $val && '0' !== $val ) {
-			$result[ $id ] = $m;
-		}
+		$result[ $id ] = $m;
 	}
 	// Add grouped summary entries.
 	foreach ( cateringpaket_format_groups( $groups ) as $i => $line ) {
@@ -268,7 +362,6 @@ add_action( 'wp_enqueue_scripts', function () {
 		return;
 	}
 
-	// Use the file's modification time as version, so the cache is busted automatically when it changes.
 	$ver = function ( $file ) {
 		$mtime = @filemtime( plugin_dir_path( __FILE__ ) . $file );
 		return $mtime ? (string) $mtime : CATERINGPAKET_VERSION;
@@ -276,11 +369,15 @@ add_action( 'wp_enqueue_scripts', function () {
 
 	wp_enqueue_style( 'cateringpaket', CATERINGPAKET_URL . 'assets/cateringpaket.css', array(), $ver( 'assets/cateringpaket.css' ) );
 	wp_enqueue_script( 'cateringpaket', CATERINGPAKET_URL . 'assets/cateringpaket.js', array(), $ver( 'assets/cateringpaket.js' ), true );
+
+	$groups = cateringpaket_get_groups( $product->get_id() );
+
 	wp_add_inline_script(
 		'cateringpaket',
 		'window.CateringpaketConfig = ' . wp_json_encode( array(
-			'price' => (float) wc_get_price_to_display( $product ),
-			'min'   => $min,
+			'price'  => (float) wc_get_price_to_display( $product ),
+			'min'    => $min,
+			'groups' => $groups,
 		) ) . ';',
 		'before'
 	);
