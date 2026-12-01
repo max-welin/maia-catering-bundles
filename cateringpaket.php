@@ -119,11 +119,20 @@ add_action( 'acf/init', function () {
 								'required' => 1,
 							),
 							array(
+								'key'          => 'field_cateringpaket_option_ingredients',
+								'label'        => 'Innehållsförteckning',
+								'name'         => 'option_ingredients',
+								'type'         => 'textarea',
+								'rows'         => 4,
+								'new_lines'    => '',
+								'instructions' => 'En ingrediens per rad.',
+							),
+							array(
 								'key'   => 'field_cateringpaket_option_allergens',
 								'label' => 'Allergener',
 								'name'  => 'option_allergens',
 								'type'  => 'text',
-								'instructions' => 'T.ex. "Laktos, Ägg"',
+								'instructions' => 'Kommaseparerat, t.ex. "Laktos, Ägg".',
 							),
 						),
 					),
@@ -173,8 +182,9 @@ function cateringpaket_get_groups( $product_id ) {
 					continue;
 				}
 				$items[] = array(
-					'name'      => $opt_name,
-					'allergens' => trim( $opt['option_allergens'] ?? '' ),
+					'name'        => $opt_name,
+					'ingredients' => trim( $opt['option_ingredients'] ?? '' ),
+					'allergens'   => trim( $opt['option_allergens'] ?? '' ),
 				);
 			}
 		}

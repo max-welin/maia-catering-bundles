@@ -12,7 +12,9 @@
   });
 
   const ICON_INFO =
-    '<svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="currentColor"/><line x1="12" y1="16" x2="12" y2="12" stroke="#fff" stroke-width="2" stroke-linecap="round"/><line x1="12" y1="8" x2="12.01" y2="8" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg>';
+    '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="currentColor"/><line x1="12" y1="16" x2="12" y2="12" stroke="#fff" stroke-width="2" stroke-linecap="round"/><line x1="12" y1="8" x2="12.01" y2="8" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg>';
+  const ICON_CHEVRON =
+    '<svg class="up-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>';
 
   const STORE_KEY = "cateringpaket_" + location.pathname;
 
@@ -53,6 +55,7 @@
       cartTitle: g.cartTitle || g.title,
       items: g.items.map((it) => ({
         name: it.name,
+        ingredients: it.ingredients || "",
         allergens: it.allergens || "",
         value: 0,
       })),
@@ -72,9 +75,6 @@
       MIN +
       " personer</span>" +
       "</div>" +
-      '<p class="up-allergen-info">' +
-      ICON_INFO +
-      "Tryck på info-ikonen vid ett val för att se allergener.</p>" +
       "</section>";
 
     let step = 2;
@@ -101,14 +101,19 @@
               '<span class="up-name">' +
               esc(it.name) +
               "</span>" +
-              (it.allergens
-                ? '<span class="up-allergens" data-tooltip="' +
-                  esc(it.allergens) +
-                  '" tabindex="0" aria-label="Allergener: ' +
-                  esc(it.allergens) +
-                  '">' +
-                  ICON_INFO +
-                  " Allergener</span>"
+              ((it.ingredients || it.allergens)
+                ? '<button type="button" class="up-toggle" aria-expanded="false">Innehåll ' + ICON_CHEVRON + '</button>' +
+                  '<div class="up-details">' +
+                  '<div class="up-details-inner">' +
+                  (it.ingredients
+                    ? '<ul class="up-ingredients">' +
+                      it.ingredients.split("\n").filter(Boolean).map(function (line) { return "<li>" + esc(line.trim()) + "</li>"; }).join("") +
+                      "</ul>"
+                    : "") +
+                  (it.allergens
+                    ? '<p class="up-allergens-line" title="Allergener">' + ICON_INFO + " " + esc(it.allergens) + "</p>"
+                    : "") +
+                  "</div></div>"
                 : "") +
               "</div>" +
               '<input type="number" class="up-count" value="0" min="0" step="1" autocomplete="off" data-g="' +
@@ -253,6 +258,13 @@
       p.addEventListener("change", onCountChange);
       p.addEventListener("focusin", onCountFocus);
       p.addEventListener("keydown", onCountKey);
+      p.addEventListener("click", (e) => {
+        const btn = e.target.closest(".up-toggle");
+        if (!btn) return;
+        const details = btn.nextElementSibling;
+        const isOpen = details.classList.toggle("is-open");
+        btn.setAttribute("aria-expanded", String(isOpen));
+      });
     });
 
     peopleInput.addEventListener("input", () => {
