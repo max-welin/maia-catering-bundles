@@ -353,6 +353,48 @@ add_filter( 'woocommerce_get_price_html', function ( $html, $product ) {
 		. ' <span class="package-per-person">' . esc_html__( 'per person, inkl. moms', 'cateringpaket' ) . '</span>';
 }, 20, 2 );
 
+// Product loops: the button links to the product page instead of adding to the cart,
+// since the package needs choices (and a minimum quantity) that can only be made there.
+add_filter( 'woocommerce_product_add_to_cart_text', function ( $text, $product ) {
+	return $product && cateringpaket_min( $product ) ? __( 'Välj paket', 'cateringpaket' ) : $text;
+}, 10, 2 );
+
+add_filter( 'woocommerce_product_add_to_cart_url', function ( $url, $product ) {
+	return $product && cateringpaket_min( $product ) ? $product->get_permalink() : $url;
+}, 10, 2 );
+
+add_filter( 'woocommerce_product_add_to_cart_description', function ( $text, $product ) {
+	return $product && cateringpaket_min( $product )
+		? sprintf( __( 'Välj innehåll i &ldquo;%s&rdquo;', 'cateringpaket' ), $product->get_name() )
+		: $text;
+}, 10, 2 );
+
+// Own class on the loop button, so it can show its text instead of the theme's cart icon.
+add_filter( 'woocommerce_loop_add_to_cart_args', function ( $args, $product ) {
+	if ( $product && cateringpaket_min( $product ) ) {
+		$args['class'] = trim( ( $args['class'] ?? '' ) . ' cateringpaket-loop-button' );
+	}
+	return $args;
+}, 10, 2 );
+
+// Loops can appear on any page, so this small style is printed site-wide.
+add_action( 'wp_head', function () {
+	// Extra classes/elements in the selector to outrank Elementor's per-widget rules.
+	$sel = 'html body a.cateringpaket-loop-button.add_to_cart_button.button';
+	echo '<style>'
+		. $sel . '{display:inline-flex!important;align-items:center!important;justify-content:center!important;width:auto!important;min-width:0!important;max-width:none!important;height:auto!important;min-height:0!important;padding:10px 16px!important;font-size:15px!important;line-height:1.2!important;letter-spacing:normal!important;text-indent:0!important;white-space:nowrap!important;overflow:visible!important;visibility:visible!important;opacity:1!important;color:#fff!important;-webkit-text-fill-color:#fff!important}'
+		. $sel . '::before,' . $sel . '::after{content:none!important;display:none!important}'
+		. '</style>';
+} );
+
+// No AJAX add-to-cart in loops, so the click follows the link above.
+add_filter( 'woocommerce_product_supports', function ( $supports, $feature, $product ) {
+	if ( 'ajax_add_to_cart' === $feature && $product && cateringpaket_min( $product ) ) {
+		return false;
+	}
+	return $supports;
+}, 10, 3 );
+
 // Body class on package products, so the page can be styled separately.
 add_filter( 'body_class', function ( $classes ) {
 	if ( function_exists( 'is_product' ) && is_product() && cateringpaket_min( get_queried_object_id() ) ) {

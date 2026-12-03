@@ -21,6 +21,7 @@ Code (comments, identifiers, CSS classes) is in English, but all customer- and a
    - Registers the ACF field group. `cateringpaket_min($product)` uses `get_field()` and returns 0 for non-package products, so every hook gates on it.
    - `cateringpaket_get_groups($product_id)` builds a JSON-ready array from the ACF repeater.
    - Enforces the minimum via `woocommerce_quantity_input_args` and `woocommerce_add_to_cart_validation`.
+   - In product loops the button reads "Välj paket" and links to the product page (no AJAX add-to-cart), via the `woocommerce_product_add_to_cart_text/_url/_description` filters and `woocommerce_product_supports` → `ajax_add_to_cart` = false.
    - Rewrites price HTML on the product page to "X kr per person, inkl. moms", adds the `cateringpaket-product` body class.
    - Enqueues CSS/JS only on package product pages and injects `window.CateringpaketConfig = { price, min, groups }` inline before the script.
    - Adds `data-no-optimize` / `data-no-defer` / `data-cfasync` to the script tag so optimisation plugins don't defer/combine it. Declares HPOS compatibility (plugin never touches orders).
