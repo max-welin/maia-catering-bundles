@@ -25,6 +25,16 @@ add_action( 'before_woocommerce_init', function () {
 	}
 } );
 
+// Without ACF Pro the plugin is silently inert – tell the admin.
+add_action( 'admin_notices', function () {
+	if ( function_exists( 'get_field' ) || ! current_user_can( 'activate_plugins' ) ) {
+		return;
+	}
+	echo '<div class="notice notice-error"><p>'
+		. esc_html__( 'Maia - Cateringpaket kräver Advanced Custom Fields Pro. Paketprodukterna fungerar inte förrän ACF Pro är aktiverat.', 'cateringpaket' )
+		. '</p></div>';
+} );
+
 /* -------------------------------------------------------------------------
  * ACF field group registration
  * ---------------------------------------------------------------------- */
@@ -238,17 +248,115 @@ add_filter( 'woocommerce_add_to_cart_validation', function ( $passed, $product_i
 	return $passed;
 }, 10, 3 );
 
-// Save the group structure from the step form into the cart item.
-add_filter( 'woocommerce_add_cart_item_data', function ( $data, $product_id ) {
-	if ( ! cateringpaket_min( $product_id ) || empty( $_POST['_cateringpaket_groups'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification
+/**
+ * Validate a submitted selection against the product's configured groups.
+ *
+ * The selection comes from the browser, so it is never trusted: every group must be
+ * present (by position), every option must exist in that group, and each group must
+ * sum exactly to the number of people. Returns a cleaned selection rebuilt from the
+ * server-side configuration, an empty array if the product has no groups, or WP_Error.
+ */
+function cateringpaket_validate_selection( $selection, $product_id, $quantity ) {
+	$groups = cateringpaket_get_groups( $product_id );
+	if ( ! $groups ) {
+		return array();
+	}
+	$error = new WP_Error( 'cateringpaket', __( 'Välj innehåll för alla personer i paketet innan du lägger det i varukorgen.', 'cateringpaket' ) );
+	if ( ! is_array( $selection ) || count( $selection ) !== count( $groups ) ) {
+		return $error;
+	}
+
+	$clean = array();
+	foreach ( $groups as $gi => $group ) {
+		$posted = isset( $selection[ $gi ] ) && is_array( $selection[ $gi ] ) ? ( $selection[ $gi ]['items'] ?? null ) : null;
+		if ( ! is_array( $posted ) ) {
+			return $error;
+		}
+		$allowed = wp_list_pluck( $group['items'], 'name' );
+		$qtys    = array();
+		foreach ( $posted as $it ) {
+			$name = is_array( $it ) && is_string( $it['name'] ?? null ) ? $it['name'] : '';
+			$qty  = is_array( $it ) ? filter_var( $it['qty'] ?? null, FILTER_VALIDATE_INT, array( 'options' => array( 'min_range' => 1 ) ) ) : false;
+			if ( false === $qty || ! in_array( $name, $allowed, true ) ) {
+				return $error;
+			}
+			$qtys[ $name ] = ( $qtys[ $name ] ?? 0 ) + $qty;
+		}
+		if ( array_sum( $qtys ) !== (int) $quantity ) {
+			return $error;
+		}
+		$items = array();
+		foreach ( $allowed as $name ) {
+			if ( isset( $qtys[ $name ] ) ) {
+				$items[] = array( 'name' => $name, 'qty' => $qtys[ $name ] );
+				unset( $qtys[ $name ] ); // Duplicate option names: list once.
+			}
+		}
+		$clean[] = array( 'title' => $group['cartTitle'], 'items' => $items );
+	}
+	return $clean;
+}
+
+// Validate the step form's selection and save it into the cart item. Throwing here makes
+// WC_Cart::add_to_cart() show the message as an error notice and abort the add.
+add_filter( 'woocommerce_add_cart_item_data', function ( $data, $product_id, $variation_id = 0, $quantity = 1 ) {
+	if ( ! cateringpaket_min( $product_id ) ) {
 		return $data;
 	}
-	$groups = json_decode( wp_unslash( $_POST['_cateringpaket_groups'] ), true ); // phpcs:ignore WordPress.Security.NonceVerification
-	if ( is_array( $groups ) ) {
+	if ( isset( $data['_cateringpaket_groups'] ) ) {
+		// "Order again": selection copied from the old order item.
+		$selection = $data['_cateringpaket_groups'];
+	} else {
+		$raw       = isset( $_POST['_cateringpaket_groups'] ) && is_string( $_POST['_cateringpaket_groups'] ) ? wp_unslash( $_POST['_cateringpaket_groups'] ) : ''; // phpcs:ignore WordPress.Security.NonceVerification, WordPress.Security.ValidatedSanitizedInput
+		$selection = json_decode( $raw, true );
+	}
+
+	$clean = cateringpaket_validate_selection( $selection, $product_id, $quantity );
+	if ( is_wp_error( $clean ) ) {
+		throw new Exception( $clean->get_error_message() );
+	}
+	unset( $data['_cateringpaket_groups'] );
+	if ( $clean ) {
+		$data['_cateringpaket_groups'] = $clean;
+		// Never merge two adds into one line: the choices only cover one add's quantity.
+		$data['_cateringpaket_unique'] = wp_generate_uuid4();
+	}
+	return $data;
+}, 10, 4 );
+
+// "Order again": carry the old choices over (they are re-validated above).
+add_filter( 'woocommerce_order_again_cart_item_data', function ( $data, $item ) {
+	$groups = $item->get_meta( '_cateringpaket_groups' );
+	if ( is_array( $groups ) && $groups ) {
 		$data['_cateringpaket_groups'] = $groups;
 	}
 	return $data;
 }, 10, 2 );
+
+// The choices are tied to the number of people, so the quantity is fixed once in the cart.
+add_filter( 'woocommerce_cart_item_quantity', function ( $html, $cart_item_key, $cart_item ) {
+	if ( empty( $cart_item['_cateringpaket_groups'] ) ) {
+		return $html;
+	}
+	return sprintf(
+		'%1$d <input type="hidden" name="cart[%2$s][qty]" value="%1$d" />',
+		(int) $cart_item['quantity'],
+		esc_attr( $cart_item_key )
+	);
+}, 10, 3 );
+
+add_filter( 'woocommerce_update_cart_validation', function ( $passed, $cart_item_key, $values, $quantity ) {
+	if ( ! empty( $values['_cateringpaket_groups'] ) && (int) $quantity > 0 && (int) $quantity !== (int) $values['quantity'] ) {
+		wc_add_notice( __( 'Antal personer kan inte ändras i varukorgen. Ta bort paketet och lägg till det igen med nya val.', 'cateringpaket' ), 'error' );
+		return false;
+	}
+	return $passed;
+}, 10, 4 );
+
+// Same for the block-based cart (Store API).
+add_filter( 'woocommerce_store_api_product_quantity_editable', function ( $editable, $product, $cart_item ) {
+	return empty( $cart_item['_cateringpaket_groups'] ) ? $editable : false;
+}, 10, 3 );
 
 // Persist group structure to order item meta so it is available in order views.
 add_action( 'woocommerce_checkout_create_order_line_item', function ( $item, $cart_key, $values ) {
@@ -262,17 +370,23 @@ add_action( 'woocommerce_checkout_create_order_line_item', function ( $item, $ca
  */
 function cateringpaket_format_groups( $groups ) {
 	$result = array();
-	foreach ( $groups as $group ) {
-		if ( empty( $group['items'] ) ) {
+	// Defensive: cart sessions and orders from before server-side validation may hold anything.
+	foreach ( (array) $groups as $group ) {
+		if ( ! is_array( $group ) || empty( $group['items'] ) || ! is_array( $group['items'] ) ) {
 			continue;
 		}
-		$parts = array_map( function ( $it ) {
-			return $it['name'] . ' ' . $it['qty'] . 'st';
-		}, $group['items'] );
-		$result[] = array(
-			'title' => $group['title'],
-			'text'  => implode( ', ', $parts ),
-		);
+		$parts = array();
+		foreach ( $group['items'] as $it ) {
+			if ( is_array( $it ) && isset( $it['name'], $it['qty'] ) && is_scalar( $it['name'] ) ) {
+				$parts[] = $it['name'] . ' ' . (int) $it['qty'] . 'st';
+			}
+		}
+		if ( $parts ) {
+			$result[] = array(
+				'title' => is_scalar( $group['title'] ?? null ) ? (string) $group['title'] : '',
+				'text'  => implode( ', ', $parts ),
+			);
+		}
 	}
 	return $result;
 }
@@ -305,9 +419,11 @@ add_filter( 'woocommerce_cart_item_name', function ( $name, $cart_item ) {
 }, 10, 2 );
 
 // Grouped display for order item meta (confirmation emails, admin order page).
+// Gated on the stored meta only (not on the product), so old orders keep showing their
+// choices even if the product is later changed or deleted. The filter runs for every item
+// type (shipping, fees, …), so only product items are handled.
 add_filter( 'woocommerce_order_item_get_formatted_meta_data', function ( $meta, $item ) {
-	$product_id = $item->get_product_id();
-	if ( ! $product_id || ! cateringpaket_min( $product_id ) ) {
+	if ( ! $item instanceof WC_Order_Item_Product ) {
 		return $meta;
 	}
 	$groups = $item->get_meta( '_cateringpaket_groups' );
@@ -405,7 +521,7 @@ add_filter( 'body_class', function ( $classes ) {
 
 // CSS and JS are only loaded on product pages for package products.
 add_action( 'wp_enqueue_scripts', function () {
-	if ( ! is_product() ) {
+	if ( ! function_exists( 'is_product' ) || ! is_product() ) {
 		return;
 	}
 	$product = wc_get_product( get_queried_object_id() );

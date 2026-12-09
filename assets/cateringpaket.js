@@ -92,18 +92,28 @@
         g.items
           .map(
             (it, ii) =>
-              '<div class="up-card" data-card="' +
+              '<div class="up-card' +
+              (it.ingredients || it.allergens ? " up-card--expandable" : "") +
+              '" data-card="' +
               gi +
               "-" +
               ii +
               '">' +
               '<div class="up-card-info">' +
+              '<div class="up-card-head">' +
               '<span class="up-name">' +
               esc(it.name) +
               "</span>" +
+              (it.ingredients || it.allergens
+                ? '<button type="button" class="up-toggle" aria-expanded="false" aria-label="Visa innehåll för ' +
+                  esc(it.name) +
+                  '">' +
+                  ICON_CHEVRON +
+                  "</button>"
+                : "") +
+              "</div>" +
               ((it.ingredients || it.allergens)
-                ? '<button type="button" class="up-toggle" aria-expanded="false">Innehåll ' + ICON_CHEVRON + '</button>' +
-                  '<div class="up-details">' +
+                ? '<div class="up-details">' +
                   '<div class="up-details-inner">' +
                   (it.ingredients
                     ? '<ul class="up-ingredients">' +
@@ -143,13 +153,13 @@
     else form.appendChild(ui);
 
     // Split layout
-    const parts = [ui];
+    let parts = [ui];
     const target = document.querySelector(".cateringpaket-full");
     let proxy = null;
     if (target) {
       const full = document.createElement("div");
       full.className = "up-package up-package--full";
-      [...ui.children].slice(1).forEach((el) => full.appendChild(el));
+      [...ui.children].forEach((el) => full.appendChild(el));
       if (button) {
         proxy = document.createElement("button");
         proxy.type = "button";
@@ -170,8 +180,8 @@
         qtyWrap.classList.add("up-hidden");
       }
       target.appendChild(full);
-      ui.classList.add("up-package--split");
-      parts.push(full);
+      ui.remove();
+      parts = [full];
     }
     const q = (sel) => {
       for (const p of parts) {
@@ -181,7 +191,23 @@
       return null;
     };
 
-    const peopleInput = ui.querySelector("#up-people");
+    // Kept up to date on every change (not only on submit), so themes that add to the
+    // cart via AJAX and serialize the form on click still send the selection.
+    const hidden = document.createElement("input");
+    hidden.type = "hidden";
+    hidden.name = "_cateringpaket_groups";
+    form.appendChild(hidden);
+    const serialize = () =>
+      JSON.stringify(
+        groups.map((g) => ({
+          title: g.cartTitle,
+          items: g.items
+            .filter((it) => it.value > 0)
+            .map((it) => ({ name: it.name, qty: it.value })),
+        })),
+      );
+
+    const peopleInput = q("#up-people");
     const people = () => Math.max(MIN, num(qtyInput.value));
 
     function setPeople(n) {
@@ -222,6 +248,7 @@
           countEl.max = c + Math.max(0, left);
         });
       });
+      hidden.value = serialize();
       [button, proxy].forEach((btn) => {
         if (!btn) return;
         btn.disabled = !allOk;
@@ -259,10 +286,13 @@
       p.addEventListener("focusin", onCountFocus);
       p.addEventListener("keydown", onCountKey);
       p.addEventListener("click", (e) => {
-        const btn = e.target.closest(".up-toggle");
-        if (!btn) return;
-        const details = btn.nextElementSibling;
+        // The whole card toggles the content, except the count input.
+        const card = e.target.closest(".up-card--expandable");
+        if (!card || e.target.closest(".up-count")) return;
+        const btn = card.querySelector(".up-toggle");
+        const details = card.querySelector(".up-details");
         const isOpen = details.classList.toggle("is-open");
+        card.classList.toggle("is-open", isOpen);
         btn.setAttribute("aria-expanded", String(isOpen));
       });
     });
@@ -281,24 +311,7 @@
         e.preventDefault();
         return;
       }
-      let gi = form.querySelector('input[name="_cateringpaket_groups"]');
-      if (!gi) {
-        gi = document.createElement("input");
-        gi.type = "hidden";
-        gi.name = "_cateringpaket_groups";
-        form.appendChild(gi);
-      }
-      gi.value = JSON.stringify(
-        groups.map((g) => ({
-          title: g.cartTitle,
-          items: g.items
-            .filter((it) => it.value > 0)
-            .map((it) => ({
-              name: it.name,
-              qty: it.value,
-            })),
-        })),
-      );
+      hidden.value = serialize();
       try {
         const state = {
           people: qtyInput.value,
@@ -311,7 +324,11 @@
     });
 
     // Restore state after a validation error
-    if (document.querySelector(".woocommerce-error")) {
+    if (
+      document.querySelector(
+        ".woocommerce-error, .wc-block-components-notice-banner.is-error",
+      )
+    ) {
       try {
         const raw = sessionStorage.getItem(STORE_KEY);
         if (raw) {

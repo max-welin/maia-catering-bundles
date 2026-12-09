@@ -35,11 +35,7 @@ form.cart.up-js .package-qty-heading {
   color: var(--up-text);
 }
 
-/* Split layout: step 1 stays in the form (next to the image), the rest goes to .cateringpaket-full.
-   The divider between step 1 and step 2 sits at the top of the full-width part. */
-.up-package--full {
-}
-
+/* Split layout: all steps go to .cateringpaket-full as cards; only hidden inputs stay in the form. */
 .up-step {
   display: flex;
   flex-direction: column;
@@ -174,7 +170,7 @@ form.cart.up-js .package-qty-heading {
 
 .up-card {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   align-self: start;
   justify-content: space-between;
   gap: 12px;
@@ -187,45 +183,68 @@ form.cart.up-js .package-qty-heading {
 .up-card-info {
   display: flex;
   flex-direction: column;
-  gap: 2px;
   min-width: 0;
   flex: 1 1 auto;
 }
 
+.up-card--expandable {
+  cursor: pointer;
+}
+
+.up-card--expandable input.up-count {
+  cursor: text;
+}
+
+/* Title + chevron. The chevron never wraps: the title truncates when closed and wraps
+   beside the chevron when open. Top-aligned with padding so the first line stays
+   centred against the 40px count input and never moves when the card expands. */
+.up-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 4px;
+  min-width: 0;
+  padding: 10px 0;
+}
+
 .up-name {
+  flex: 0 1 auto;
   font-size: 16px;
   font-weight: 500;
-  line-height: 1.3;
+  line-height: 20px;
   min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
+.up-card.is-open .up-name {
+  white-space: normal;
+  overflow: visible;
+  overflow-wrap: anywhere;
+}
+
 .up-card button.up-toggle {
   all: unset !important;
+  flex: none !important;
   display: inline-flex !important;
   align-items: center !important;
-  gap: 2px !important;
-  padding: 0 !important;
-  margin: 0 !important;
+  justify-content: center !important;
   border: 0 !important;
   background: none !important;
-  font-family: inherit !important;
-  font-size: 14px !important;
-  font-weight: 400 !important;
-  line-height: 1.3 !important;
   color: var(--up-green) !important;
-  text-decoration: none !important;
-  text-transform: none !important;
-  letter-spacing: normal !important;
   cursor: pointer !important;
   box-shadow: none !important;
   border-radius: 0 !important;
+  width: auto !important;
   height: auto !important;
-  width: fit-content !important;
-  padding: 6px !important;
-  margin: -6px !important;
+  padding: 0 !important;
+  margin: 3px 0 0 !important; /* centre the 14px icon on the 20px first line */
+}
+
+.up-card button.up-toggle:focus-visible {
+  outline: 2px solid var(--up-blue) !important;
+  outline-offset: 2px !important;
 }
 
 .up-chevron {
@@ -252,12 +271,6 @@ form.cart.up-js .package-qty-heading {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding-top: 0;
-  transition: padding-top 0.15s ease-out;
-}
-
-.up-details.is-open .up-details-inner {
-  padding-top: 6px;
 }
 
 .up-ingredients {
@@ -361,11 +374,6 @@ form.cart.up-js button.single_add_to_cart_button:disabled,
 
   .up-footer {
     justify-content: flex-start;
-  }
-
-  .up-card button.up-toggle {
-    padding: 15px !important;
-    margin: -15px !important;
   }
 }
 
