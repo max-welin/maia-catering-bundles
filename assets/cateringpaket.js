@@ -117,7 +117,12 @@
                   '<div class="up-details-inner">' +
                   (it.ingredients
                     ? '<ul class="up-ingredients">' +
-                      it.ingredients.split("\n").filter(Boolean).map(function (line) { return "<li>" + esc(line.trim()) + "</li>"; }).join("") +
+                      it.ingredients
+                        .split(/[\n,]/)
+                        .map((s) => s.trim())
+                        .filter(Boolean)
+                        .map((s) => "<li>" + esc(s) + "</li>")
+                        .join("") +
                       "</ul>"
                     : "") +
                   (it.allergens
@@ -241,9 +246,7 @@
         }
         g.items.forEach((it, ii) => {
           const c = it.value;
-          const card = q('[data-card="' + gi + "-" + ii + '"]');
-          card.classList.toggle("is-active", c > 0);
-          const countEl = card.querySelector(".up-count");
+          const countEl = q('[data-card="' + gi + "-" + ii + '"] .up-count');
           if (document.activeElement !== countEl) countEl.value = c;
           countEl.max = c + Math.max(0, left);
         });

@@ -15,13 +15,13 @@ Code (comments, identifiers, CSS classes) is in English, but all customer- and a
 **Groups, options and allergens are stored in ACF Pro fields** registered programmatically via `acf/init`. The ACF field group "Cateringpaket" appears on all products and contains:
 - `_cateringpaket_enabled` (true/false) — toggle
 - `_cateringpaket_min` (number, default 10) — minimum people count
-- `_cateringpaket_groups` (repeater) — each row has `group_name`, `group_cart_name`, and an `options` sub-repeater with `option_name` and `option_allergens`
+- `_cateringpaket_groups` (repeater) — each row has `group_name`, `group_cart_name`, and an `options` sub-repeater with `option_name`, `option_ingredients` (comma-separated text, shown as a bullet list; old newline-separated values are converted on load) and `option_allergens` (comma-separated text, shown as-is)
 
 1. **PHP (server side)**
    - Registers the ACF field group. `cateringpaket_min($product)` uses `get_field()` and returns 0 for non-package products, so every hook gates on it.
    - `cateringpaket_get_groups($product_id)` builds a JSON-ready array from the ACF repeater.
    - Enforces the minimum via `woocommerce_quantity_input_args` and `woocommerce_add_to_cart_validation`.
-   - The posted selection is never trusted: `cateringpaket_validate_selection()` (called from `woocommerce_add_cart_item_data`, which throws on failure) checks it against the ACF config by group position and option name, requires each group to sum to the quantity, and stores a copy rebuilt from server data. Each add gets a unique key so lines never merge, and the quantity is locked in the cart (classic and Store API), since choices are tied to it. "Beställ igen" carries choices over and re-validates them.
+   - The posted selection is never trusted: `cateringpaket_validate_selection()` (called from `woocommerce_add_cart_item_data`, which throws on failure) checks it against the ACF config by group position and option name, requires each group to sum to the quantity, and stores a copy rebuilt from server data. Each add gets a unique key so lines never merge, and the quantity is locked in the cart (classic and Store API), since choices are tied to it. As a safety net, `woocommerce_check_cart_items` blocks checkout if a package line's choices no longer sum to its quantity. "Beställ igen" carries choices over and re-validates them.
    - Order display (`woocommerce_order_item_get_formatted_meta_data`) depends only on the stored meta, not on the product still being a package, and only handles `WC_Order_Item_Product`.
    - In product loops the button reads "Välj paket" and links to the product page (no AJAX add-to-cart), via the `woocommerce_product_add_to_cart_text/_url/_description` filters and `woocommerce_product_supports` → `ajax_add_to_cart` = false.
    - Rewrites price HTML on the product page to "X kr per person, inkl. moms", adds the `cateringpaket-product` body class.

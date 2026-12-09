@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       Maia - Cateringpaket
  * Description:       Gör en WooCommerce-produkt till en paketprodukt: antal personer, val per grupp med +/- och totalsumma. Grupper och val definieras i ACF Pro.
- * Version:           2.0.0
+ * Version:           2.1.0
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * Requires Plugins:  woocommerce
@@ -13,7 +13,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'CATERINGPAKET_VERSION', '2.0.0' );
+define( 'CATERINGPAKET_VERSION', '2.1.0' );
 define( 'CATERINGPAKET_URL', plugin_dir_url( __FILE__ ) );
 
 const CATERINGPAKET_DEFAULT_MIN = 10;
@@ -132,10 +132,8 @@ add_action( 'acf/init', function () {
 								'key'          => 'field_cateringpaket_option_ingredients',
 								'label'        => 'Innehållsförteckning',
 								'name'         => 'option_ingredients',
-								'type'         => 'textarea',
-								'rows'         => 4,
-								'new_lines'    => '',
-								'instructions' => 'En ingrediens per rad.',
+								'type'         => 'text',
+								'instructions' => 'Kommaseparerat, t.ex. "Bröd, Smör, Ost".',
 							),
 							array(
 								'key'   => 'field_cateringpaket_option_allergens',
@@ -150,6 +148,16 @@ add_action( 'acf/init', function () {
 			),
 		),
 	) );
+} );
+
+// Ingredients used to be a textarea with one per line. A text input would drop the line
+// breaks on the next save, so old values are converted to comma-separated when loaded.
+add_filter( 'acf/load_value/key=field_cateringpaket_option_ingredients', function ( $value ) {
+	if ( ! is_string( $value ) || false === strpbrk( $value, "\r\n" ) ) {
+		return $value;
+	}
+	$parts = array_filter( array_map( 'trim', preg_split( '/[\r\n,]+/', $value ) ), 'strlen' );
+	return implode( ', ', $parts );
 } );
 
 /* -------------------------------------------------------------------------
@@ -358,6 +366,33 @@ add_filter( 'woocommerce_store_api_product_quantity_editable', function ( $edita
 	return empty( $cart_item['_cateringpaket_groups'] ) ? $editable : false;
 }, 10, 3 );
 
+// Safety net before checkout: the choices must still cover exactly the number of people.
+// Catches quantity changes that bypass the locks above (e.g. direct Store API calls).
+add_action( 'woocommerce_check_cart_items', function () {
+	foreach ( WC()->cart->get_cart() as $item ) {
+		if ( empty( $item['_cateringpaket_groups'] ) || ! is_array( $item['_cateringpaket_groups'] ) ) {
+			continue;
+		}
+		foreach ( $item['_cateringpaket_groups'] as $group ) {
+			$sum = 0;
+			foreach ( (array) ( $group['items'] ?? array() ) as $it ) {
+				$sum += is_array( $it ) ? (int) ( $it['qty'] ?? 0 ) : 0;
+			}
+			if ( $sum !== (int) $item['quantity'] ) {
+				wc_add_notice(
+					sprintf(
+						/* translators: %s: product name */
+						__( 'Valen i &ldquo;%s&rdquo; stämmer inte med antal personer. Ta bort paketet ur varukorgen och lägg till det igen.', 'cateringpaket' ),
+						esc_html( $item['data']->get_name() )
+					),
+					'error'
+				);
+				break;
+			}
+		}
+	}
+} );
+
 // Persist group structure to order item meta so it is available in order views.
 add_action( 'woocommerce_checkout_create_order_line_item', function ( $item, $cart_key, $values ) {
 	if ( ! empty( $values['_cateringpaket_groups'] ) ) {
@@ -408,14 +443,22 @@ add_filter( 'woocommerce_cart_item_name', function ( $name, $cart_item ) {
 	if ( empty( $cart_item['_cateringpaket_groups'] ) ) {
 		return $name;
 	}
-	$lines = cateringpaket_format_groups( $cart_item['_cateringpaket_groups'] );
-	$parts = array();
-	foreach ( $lines as $line ) {
-		$parts[] = '<strong>' . esc_html( $line['title'] ) . ':</strong> ' . esc_html( $line['text'] );
+	$html = '';
+	foreach ( cateringpaket_format_groups( $cart_item['_cateringpaket_groups'] ) as $line ) {
+		$html .= '<span class="cateringpaket-cart-group"><strong>' . esc_html( $line['title'] ) . ':</strong> ' . esc_html( $line['text'] ) . '</span>';
 	}
-	$html = '<span style="display:block;margin-bottom:15px">' . implode( '<br>', $parts ) . '</span>';
 	$name = preg_replace( '/(\s|&nbsp;)+$/', '', $name );
-	return $name . $html;
+	// In the checkout summary WooCommerce prints "× qty" after the name, which would land
+	// below the choices. Put it right after the name instead (removed below).
+	// True only inside the checkout order review loop (also on its AJAX refresh).
+	if ( did_action( 'woocommerce_review_order_before_cart_contents' ) > did_action( 'woocommerce_review_order_after_cart_contents' ) ) {
+		$name .= ' <strong class="product-quantity">&times;&nbsp;' . (int) $cart_item['quantity'] . '</strong>';
+	}
+	return $name . '<span class="cateringpaket-cart-groups">' . $html . '</span>';
+}, 10, 2 );
+
+add_filter( 'woocommerce_checkout_cart_item_quantity', function ( $html, $cart_item ) {
+	return empty( $cart_item['_cateringpaket_groups'] ) ? $html : '';
 }, 10, 2 );
 
 // Grouped display for order item meta (confirmation emails, admin order page).
@@ -450,12 +493,15 @@ add_filter( 'woocommerce_order_item_get_formatted_meta_data', function ( $meta, 
 	return $result;
 }, 100, 2 );
 
-// Spacing between group info and quantity in cart/checkout.
+// Choices under the product name in cart/checkout: one compact line per group.
 add_action( 'wp_head', function () {
 	if ( ! function_exists( 'is_cart' ) || ( ! is_cart() && ! is_checkout() ) ) {
 		return;
 	}
-	echo '<style>.product-name .product-quantity{display:block;margin-top:15px}</style>';
+	echo '<style>'
+		. '.cateringpaket-cart-groups{display:block;margin-top:6px;font-size:.875em;line-height:1.5}'
+		. '.cateringpaket-cart-group{display:block}'
+		. '</style>';
 } );
 
 // Price on the product page: "60 kr per person, inkl. moms".
@@ -546,7 +592,7 @@ add_action( 'wp_enqueue_scripts', function () {
 			'price'  => (float) wc_get_price_to_display( $product ),
 			'min'    => $min,
 			'groups' => $groups,
-		) ) . ';',
+		), JSON_HEX_TAG ) . ';', // Escapes < and > so ACF text can never close the script tag.
 		'before'
 	);
 } );

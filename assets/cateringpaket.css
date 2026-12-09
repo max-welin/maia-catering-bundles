@@ -353,7 +353,6 @@ form.cart.up-js button.single_add_to_cart_button:disabled,
 
 .up-footer .up-summary {
   padding-top: 0;
-  border-top: 0;
 }
 
 .up-footer .up-submit {
@@ -379,10 +378,6 @@ form.cart.up-js button.single_add_to_cart_button:disabled,
 
 @media (max-width: 480px) {
   .up-package .up-grid {
-    padding-left: 0;
-  }
-
-  .up-row {
     padding-left: 0;
   }
 }
