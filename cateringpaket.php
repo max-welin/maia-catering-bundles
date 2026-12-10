@@ -493,17 +493,6 @@ add_filter( 'woocommerce_order_item_get_formatted_meta_data', function ( $meta, 
 	return $result;
 }, 100, 2 );
 
-// Choices under the product name in cart/checkout: one compact line per group.
-add_action( 'wp_head', function () {
-	if ( ! function_exists( 'is_cart' ) || ( ! is_cart() && ! is_checkout() ) ) {
-		return;
-	}
-	echo '<style>'
-		. '.cateringpaket-cart-groups{display:block;margin-top:6px;font-size:.875em;line-height:1.5}'
-		. '.cateringpaket-cart-group{display:block}'
-		. '</style>';
-} );
-
 // Price on the product page: "60 kr per person, inkl. moms".
 add_filter( 'woocommerce_get_price_html', function ( $html, $product ) {
 	if ( is_admin() || ! is_product() || ! $product || ! cateringpaket_min( $product ) ) {
@@ -539,8 +528,14 @@ add_filter( 'woocommerce_loop_add_to_cart_args', function ( $args, $product ) {
 	return $args;
 }, 10, 2 );
 
-// Loops can appear on any page, so this small style is printed site-wide.
+// Loops and the mini-cart can appear on any page, so these small styles are printed site-wide.
 add_action( 'wp_head', function () {
+	// Choices under the product name in cart, mini-cart and checkout: one compact line per group.
+	echo '<style>'
+		. '.cateringpaket-cart-groups{display:block!important;margin-top:6px;font-size:.875em;line-height:1.5}'
+		. '.cateringpaket-cart-group{display:block!important}'
+		. '</style>';
+
 	// Extra classes/elements in the selector to outrank Elementor's per-widget rules.
 	$sel = 'html body a.cateringpaket-loop-button.add_to_cart_button.button';
 	echo '<style>'
